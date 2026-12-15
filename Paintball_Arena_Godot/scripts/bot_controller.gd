@@ -38,8 +38,10 @@ var strafe_sign := 1.0
 var wander_angle := 0.0
 var visual_body: MeshInstance3D
 var visual_head: MeshInstance3D
+var ally_marker: MeshInstance3D
 var anim_player: AnimationPlayer = null
 var _bob_time := 0.0
+var _falling := false
 
 
 func _ready() -> void:
@@ -48,6 +50,7 @@ func _ready() -> void:
 	collision_mask = 1
 	params = GameConfig.DIFFICULTY_PARAMS[difficulty]
 	_build_body()
+	_build_ally_marker()
 	_try_load_character_model()
 	_build_hitbox()
 	state_timer = randf_range(1.0, 3.0)
@@ -107,6 +110,29 @@ func _try_load_character_model() -> void:
 				var animation_names: PackedStringArray = anim_player.get_animation_list()
 				if animation_names.size() > 0:
 					anim_player.play(animation_names[0])
+
+
+## Маркер союзника: виден сквозь стены, помогает отличать своих.
+func _build_ally_marker() -> void:
+	ally_marker = MeshInstance3D.new()
+	ally_marker.name = "AllyMarker"
+	var prism := PrismMesh.new()
+	prism.size = Vector3(0.28, 0.2, 0.2)
+	ally_marker.mesh = prism
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(0.3, 1.0, 0.4)
+	material.no_depth_test = true
+	material.render_priority = 10
+	ally_marker.mesh.surface_set_material(0, material)
+	ally_marker.position = Vector3(0, 2.15, 0)
+	ally_marker.visible = false
+	add_child(ally_marker)
+
+
+func set_ally_indicator(enabled: bool) -> void:
+	if ally_marker != null:
+		ally_marker.visible = enabled
 
 
 func _build_hitbox() -> void:
@@ -403,4 +429,31 @@ func eliminate(shooter: Node) -> void:
 		return
 	alive = false
 	set_physics_process(false)
+	if ally_marker != null:
+		ally_marker.visible = false
+	_play_elimination_fall()
 	eliminated_by.emit(shooter)
+
+
+## Сброс состояния падения перед респавном.
+func reset_fall_state() -> void:
+	_falling = false
+	scale = Vector3.ONE
+
+
+## Падение выбывшего бота: опрокидывание и исчезновение.
+func _play_elimination_fall() -> void:
+	if _falling:
+		return
+	_falling = true
+	var tween := create_tween()
+	tween.set_parallel(false)
+	tween.tween_property(self, "rotation:x", deg_to_rad(-86.0), 0.45) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_interval(1.6)
+	tween.tween_property(self, "scale", Vector3(0.01, 0.01, 0.01), 0.4) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(self):
+			visible = false
+	)

@@ -40,6 +40,7 @@ var reload_bar: ProgressBar
 var timer_label: Label
 var score_label: Label
 var hit_message_label: Label
+var countdown_label: Label
 var splat_rect: TextureRect
 var kill_feed: VBoxContainer
 var mode_label: Label
@@ -425,6 +426,14 @@ func _build_hud() -> void:
 	kill_feed.add_theme_constant_override("separation", 3)
 	hud_root.add_child(kill_feed)
 
+	countdown_label = _label("", 46, Color(0.95, 0.98, 1))
+	countdown_label.set_anchors_preset(Control.PRESET_CENTER)
+	countdown_label.position = Vector2(-300, -160)
+	countdown_label.custom_minimum_size = Vector2(600, 70)
+	countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(countdown_label)
+
 	var help := _label("ЛКМ — выстрел   •   R — перезарядка   •   Esc — курсор", 13, Color(1, 1, 1, 0.75))
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	help.position.y = -30
@@ -465,6 +474,11 @@ func set_reload_visible(visible_now: bool) -> void:
 
 func set_reload_value(value: float) -> void:
 	reload_bar.value = value
+
+
+## Крупный текст отсчёта перед началом матча ("", чтобы скрыть).
+func show_countdown(text: String) -> void:
+	countdown_label.text = text
 
 
 func show_hit_message(text: String, color: Color = Color(1, 0.85, 0.3)) -> void:

@@ -20,23 +20,36 @@ func _ready() -> void:
 	add_child(main)
 	await _wait_frames(5)
 
-	# --- Командный матч ---
+	# --- Командный матч (3 бота: 1 союзник + 2 противника) ---
 	main._on_start_requested({
 		"mode": GameConfig.GameMode.TEAM_DEATHMATCH,
 		"team": GameConfig.TEAM_BLUE,
 		"bots": 3,
 		"difficulty": GameConfig.Difficulty.NORMAL,
 	})
+	await _wait_countdown(main)
 	await _wait_frames(30)
 	_check(main.actors.size() == 4, "Матч: игрок + 3 бота")
 	_check(main.player != null and is_instance_valid(main.player), "Игрок создан")
 	_check(main.get_living_actors().size() == 4, "Все актёры живы")
 	_check(not main.is_ffa, "Режим командный")
 
+	var ally_count := 0
+	var enemy_count := 0
+	for actor_data: Dictionary in main.actors:
+		if actor_data.is_player:
+			continue
+		if actor_data.team_id == GameConfig.TEAM_BLUE:
+			ally_count += 1
+		else:
+			enemy_count += 1
+	_check(ally_count == 1 and enemy_count == 2, "Командный режим: союзники и противники")
+	_check(main.pickups.size() == 3, "Станции боезапаса размещены")
+
 	# --- ИИ двигается ---
 	var bot: BotController = null
 	for actor_data: Dictionary in main.actors:
-		if not actor_data.is_player:
+		if not actor_data.is_player and actor_data.team_id != GameConfig.TEAM_BLUE:
 			bot = actor_data.node
 			break
 	var start_position: Vector3 = bot.global_position
@@ -47,17 +60,23 @@ func _ready() -> void:
 	main._on_start_requested({
 		"mode": GameConfig.GameMode.TEAM_DEATHMATCH,
 		"team": GameConfig.TEAM_BLUE,
-		"bots": 3,
+		"bots": 4,
 		"difficulty": GameConfig.Difficulty.NORMAL,
 	})
-	await _wait_frames(10)
+	await _wait_countdown(main)
+	await _wait_frames(5)
 	bot = null
+	var enemy_alive := 0
 	for actor_data: Dictionary in main.actors:
 		if not actor_data.is_player:
 			var other: BotController = actor_data.node
 			other.set_physics_process(false)
-			other.global_position = Vector3(15, 0.1, 15)
-			bot = other
+			if actor_data.team_id != GameConfig.TEAM_BLUE:
+				enemy_alive += 1
+				bot = other
+				other.global_position = Vector3(15, 0.1, 15)
+			else:
+				other.global_position = Vector3(-15, 0.1, -15)
 	for body: StaticBody3D in main.cover_bodies:
 		body.collision_layer = 0
 	_clear_projectiles(main)
@@ -70,7 +89,13 @@ func _ready() -> void:
 		body.collision_layer = GameConfig.WORLD_LAYER
 	_check(not bot.alive, "Попадание выбивает бота")
 	_check(main.player_stats["eliminations"] == 1, "Статистика устранений обновлена")
-	_check(main.team_alive[GameConfig.TEAM_ORANGE] == 2, "Счёт команд обновлён")
+	_check(main.team_alive[GameConfig.TEAM_ORANGE] == enemy_alive - 1, "Счёт команд обновлён")
+
+	# --- Пополнение боезапаса на станции ---
+	var reserve_before: int = main.player._reserve
+	main.player.global_position = Vector3(-11, 0.1, 0)
+	await _wait_frames(15)
+	_check(main.player._reserve == reserve_before + 60, "Станция пополняет боезапас")
 
 	# --- Перезарядка ---
 	var player: PlayerController = main.player
@@ -95,7 +120,7 @@ func _ready() -> void:
 		"bots": 3,
 		"difficulty": GameConfig.Difficulty.EASY,
 	})
-	await _wait_frames(10)
+	await _wait_countdown(main)
 	_check(main.is_ffa, "Режим FFA активирован")
 	_check(main.actors.size() == 4, "FFA: 4 участника")
 
@@ -106,7 +131,7 @@ func _ready() -> void:
 		"bots": 2,
 		"difficulty": GameConfig.Difficulty.EASY,
 	})
-	await _wait_frames(10)
+	await _wait_countdown(main)
 	_check(main.player.infinite_reserve, "Тренировка: бесконечный боезапас")
 
 	# --- Выбывание игрока завершает командный матч ---
@@ -116,7 +141,8 @@ func _ready() -> void:
 		"bots": 1,
 		"difficulty": GameConfig.Difficulty.EASY,
 	})
-	await _wait_frames(10)
+	await _wait_countdown(main)
+	await _wait_frames(5)
 	main.player.receive_paint_hit(true, main.actors[1].node, Color.ORANGE)
 	await _wait_frames(10)
 	_check(main.ended, "Попадание в маску игрока завершает матч")
@@ -132,6 +158,13 @@ func _ready() -> void:
 
 func _wait_frames(count: int) -> void:
 	for i in range(count):
+		await get_tree().physics_frame
+
+
+func _wait_countdown(main: Node3D) -> void:
+	for i in range(400):
+		if main.player == null or not is_instance_valid(main.player) or main.player.input_enabled:
+			return
 		await get_tree().physics_frame
 
 

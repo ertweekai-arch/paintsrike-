@@ -28,6 +28,8 @@ var sun: DirectionalLight3D
 
 var ui: GameUI
 var splatter_alpha := 0.0
+var countdown := 0.0
+var pickups: Array[Dictionary] = []
 
 var player_stats := {
 	"hits": 0,
@@ -85,15 +87,15 @@ func _build_world() -> void:
 	add_child(sun)
 
 	_make_box("ArenaFloor", Vector3(0, -0.25, 0), Vector3(34, 0.5, 34),
-		Color(0.22, 0.29, 0.25), true)
+		Color(0.22, 0.29, 0.25), true, "floor")
 	_make_box("NorthWall", Vector3(0, 2, -17), Vector3(34, 4, 0.5),
-		Color(0.24, 0.31, 0.36), true)
+		Color(0.24, 0.31, 0.36), true, "concrete")
 	_make_box("SouthWall", Vector3(0, 2, 17), Vector3(34, 4, 0.5),
-		Color(0.24, 0.31, 0.36), true)
+		Color(0.24, 0.31, 0.36), true, "concrete")
 	_make_box("WestWall", Vector3(-17, 2, 0), Vector3(0.5, 4, 34),
-		Color(0.24, 0.31, 0.36), true)
+		Color(0.24, 0.31, 0.36), true, "concrete")
 	_make_box("EastWall", Vector3(17, 2, 0), Vector3(0.5, 4, 34),
-		Color(0.24, 0.31, 0.36), true)
+		Color(0.24, 0.31, 0.36), true, "concrete")
 
 	var cover_data := [
 		[Vector3(-7, 0.85, -6), Vector3(3.2, 1.7, 1.2)],
@@ -116,7 +118,7 @@ func _build_world() -> void:
 	]
 	for i in range(cover_data.size()):
 		cover_bodies.append(_make_box("PaintCover", cover_data[i][0], cover_data[i][1],
-			cover_colors[i % cover_colors.size()], true))
+			cover_colors[i % cover_colors.size()], true, "cover"))
 
 	for i in range(8):
 		var stripe := MeshInstance3D.new()
@@ -131,6 +133,7 @@ func _build_world() -> void:
 		add_child(stripe)
 
 	_build_cover_points()
+	_build_pickups()
 
 
 ## Точки укрытий для ИИ: по четыре позиции вокруг каждого укрытия.
@@ -151,7 +154,67 @@ func _build_cover_points() -> void:
 				cover_points.append(Vector3(point.x, 0, point.z))
 
 
-func _make_box(node_name: String, pos: Vector3, size: Vector3, color: Color, solid: bool) -> StaticBody3D:
+## Станции пополнения боезапаса на карте.
+func _build_pickups() -> void:
+	var pickup_positions := [
+		Vector3(-11, 0.6, 0), Vector3(11, 0.6, 0), Vector3(0, 0.6, -3),
+	]
+	for i in range(pickup_positions.size()):
+		var area := Area3D.new()
+		area.name = "AmmoPickup_%d" % (i + 1)
+		area.position = pickup_positions[i]
+		area.collision_layer = 0
+		area.collision_mask = 4
+		area.monitoring = true
+		var shape_node := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(1.2, 1.4, 1.2)
+		shape_node.shape = shape
+		area.add_child(shape_node)
+
+		var visual := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.55, 0.55, 0.55)
+		visual.mesh = box
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color(0.1, 0.8, 0.85)
+		material.emission_enabled = true
+		material.emission = Color(0.05, 0.45, 0.5)
+		visual.material_override = material
+		area.add_child(visual)
+
+		add_child(area)
+		area.body_entered.connect(_on_pickup_body_entered.bind(area, visual))
+		pickups.append({"area": area, "visual": visual, "active": true})
+
+
+func _on_pickup_body_entered(body: Node3D, area: Area3D, visual: MeshInstance3D) -> void:
+	if not in_match or ended or countdown > 0.0:
+		return
+	if body != player or not is_instance_valid(player) or not player.alive:
+		return
+	for pickup_data in pickups:
+		if pickup_data.area == area and pickup_data.active:
+			pickup_data.active = false
+			player.add_reserve_ammo(60)
+			Audio.play("reload", -4.0)
+			ui.show_hit_message("+60 ШАРОВ", Color(0.4, 0.95, 1))
+			visual.visible = false
+			area.set_deferred("monitoring", false)
+			var timer := get_tree().create_timer(15.0)
+			timer.timeout.connect(func() -> void:
+				if is_instance_valid(visual) and is_instance_valid(area):
+					visual.visible = true
+					area.set_deferred("monitoring", true)
+					for p in pickups:
+						if p.area == area:
+							p.active = true
+			)
+			return
+
+
+func _make_box(node_name: String, pos: Vector3, size: Vector3, color: Color, solid: bool,
+		texture_type: String = "") -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.position = pos
@@ -167,8 +230,25 @@ func _make_box(node_name: String, pos: Vector3, size: Vector3, color: Color, sol
 	mesh.size = size
 	visual.mesh = mesh
 	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.88
+	match texture_type:
+		"floor":
+			material.albedo_texture = PaintEffects.make_floor_texture()
+			material.uv1_triplanar = true
+			material.uv1_scale = Vector3(0.35, 0.35, 0.35)
+			material.roughness = 0.95
+		"concrete":
+			material.albedo_texture = PaintEffects.make_concrete_texture()
+			material.uv1_triplanar = true
+			material.uv1_scale = Vector3(0.3, 0.3, 0.3)
+			material.roughness = 0.9
+		"cover":
+			material.albedo_texture = PaintEffects.make_cover_texture(color)
+			material.uv1_triplanar = true
+			material.uv1_scale = Vector3(0.8, 0.8, 0.8)
+			material.roughness = 0.8
+		_:
+			material.albedo_color = color
+			material.roughness = 0.88
 	visual.material_override = material
 	body.add_child(visual)
 	add_child(body)
@@ -199,6 +279,8 @@ func _on_menu_requested() -> void:
 	_clear_actors()
 	in_match = false
 	ended = false
+	countdown = 0.0
+	ui.show_countdown("")
 	ui.hide_hud()
 	ui.hide_results()
 	ui.show_menu()
@@ -221,6 +303,12 @@ func _start_match() -> void:
 	ui.show_hud()
 	ui.set_reload_visible(false)
 	ui.show_hit_message("")
+	ui.show_countdown("")
+
+	for pickup_data in pickups:
+		pickup_data.active = true
+		(pickup_data.visual as MeshInstance3D).visible = true
+		(pickup_data.area as Area3D).set_deferred("monitoring", true)
 
 	var mode_name: String = GameConfig.MODE_NAMES[match_config["mode"]]
 	ui.set_hud_mode_text("PAINTBALL ARENA  •  %s" % mode_name.to_upper())
@@ -229,7 +317,12 @@ func _start_match() -> void:
 	_spawn_bots()
 	_recount_alive()
 
-	Audio.play("round_start", -4.0)
+	countdown = 3.0
+	player.input_enabled = false
+	for actor_data in actors:
+		if not actor_data.is_player:
+			(actor_data.node as BotController).set_physics_process(false)
+
 	_capture_mouse()
 	_update_hud_scores()
 
@@ -283,6 +376,7 @@ func _spawn_bots() -> void:
 	var bot_count: int = match_config["bots"]
 	var difficulty: GameConfig.Difficulty = match_config["difficulty"]
 	var mode: GameConfig.GameMode = match_config["mode"]
+	var ally_count: int = bot_count / 2
 
 	for i in range(bot_count):
 		var bot := BotController.new()
@@ -294,20 +388,32 @@ func _spawn_bots() -> void:
 
 		var bot_team: int
 		var color: Color
+		var bot_name: String
 		if mode == GameConfig.GameMode.TEAM_DEATHMATCH:
-			bot_team = GameConfig.TEAM_ORANGE if match_config["team"] == GameConfig.TEAM_BLUE else GameConfig.TEAM_BLUE
+			var player_team: int = match_config["team"]
+			var enemy_team: int = GameConfig.TEAM_ORANGE if player_team == GameConfig.TEAM_BLUE else GameConfig.TEAM_BLUE
+			if i < ally_count:
+				bot_team = player_team
+				bot_name = "Союзник %d" % (i + 1)
+			else:
+				bot_team = enemy_team
+				bot_name = "Противник %d" % (i + 1 - ally_count)
 			color = GameConfig.team_color(bot_team)
 		elif mode == GameConfig.GameMode.TRAINING:
 			bot_team = GameConfig.TEAM_ORANGE
+			bot_name = "Мишень %d" % (i + 1)
 			color = GameConfig.team_color(GameConfig.TEAM_ORANGE)
 		else:
 			bot_team = i + 1
+			bot_name = "Бот %d" % (i + 1)
 			color = GameConfig.FFA_COLORS[(i + 1) % GameConfig.FFA_COLORS.size()]
 		bot.team_id = bot_team
 		bot.actor_color = color
 		bot.position = _pick_spawn_position(bot_team)
 		add_child(bot)
 		bot.hit_received.connect(_on_actor_hit.bind(bot))
+		if mode == GameConfig.GameMode.TEAM_DEATHMATCH and bot_team == match_config["team"]:
+			bot.set_ally_indicator(true)
 
 		actors.append({
 			"node": bot,
@@ -315,7 +421,7 @@ func _spawn_bots() -> void:
 			"alive": true,
 			"is_player": false,
 			"kills": 0,
-			"name": bot.name.replace("_", " "),
+			"name": bot_name,
 		})
 
 
@@ -449,6 +555,9 @@ func _respawn_bot(bot_data: Dictionary) -> void:
 	bot.set_physics_process(true)
 	bot.current_target = null
 	bot.has_waypoint = false
+	bot.visible = true
+	bot.rotation.x = 0.0
+	bot.reset_fall_state()
 	bot.position = _pick_spawn_position(bot_data.team_id)
 	bot_data.alive = true
 
@@ -490,6 +599,9 @@ func _check_end_conditions() -> void:
 func _physics_process(delta: float) -> void:
 	if not in_match or ended:
 		return
+	if countdown > 0.0:
+		_update_countdown(delta)
+		return
 	round_time -= delta
 	splatter_alpha = maxf(0.0, splatter_alpha - delta * 0.5)
 	if splatter_alpha <= 0.0:
@@ -502,6 +614,26 @@ func _physics_process(delta: float) -> void:
 
 	if round_time <= 0.0:
 		_on_time_expired()
+
+
+func _update_countdown(delta: float) -> void:
+	var previous := ceili(countdown)
+	countdown -= delta
+	var current := ceili(maxf(countdown, 0.0))
+	if current != previous and current > 0:
+		Audio.play("ui_click", -6.0)
+	ui.show_countdown("МАТЧ НАЧНЁТСЯ ЧЕРЕЗ %d" % current if countdown > 0.0 else "В БОЙ!")
+	if countdown <= 0.0:
+		player.input_enabled = true
+		for actor_data in actors:
+			if not actor_data.is_player:
+				(actor_data.node as BotController).set_physics_process(true)
+		Audio.play("round_start", -4.0)
+		var timer := get_tree().create_timer(0.8)
+		timer.timeout.connect(func() -> void:
+			if is_instance_valid(ui) and not ended:
+				ui.show_countdown("")
+		)
 
 
 func _update_hud_scores() -> void:
@@ -544,6 +676,8 @@ func _on_time_expired() -> void:
 func _finish_round(message: String, victory: bool) -> void:
 	ended = true
 	in_match = false
+	countdown = 0.0
+	ui.show_countdown("")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	mouse_captured = false
 
@@ -577,7 +711,16 @@ func _capture_mouse() -> void:
 
 
 ## Подсчёт выстрелов игрока для статистики точности.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if in_match and not ended and player != null and is_instance_valid(player):
 		if player.shots_fired > player_stats["shots"]:
 			player_stats["shots"] = player.shots_fired
+	_anim_time += delta
+	for pickup_data in pickups:
+		var visual: MeshInstance3D = pickup_data.visual
+		if visual.visible and is_instance_valid(visual):
+			visual.rotate_y(delta * 1.6)
+			visual.position.y = sin(_anim_time * 2.0) * 0.08
+
+
+var _anim_time := 0.0

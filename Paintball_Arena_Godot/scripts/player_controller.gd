@@ -35,6 +35,9 @@ var _reload_timer := 0.0
 var _reloading := false
 var _footstep_timer := 0.0
 var shots_fired := 0
+var _marker: Node3D
+var _recoil := 0.0
+var _bob := 0.0
 
 
 func _ready() -> void:
@@ -72,6 +75,7 @@ func _build_viewmodel() -> void:
 	marker.name = "Marker"
 	marker.position = Vector3(0.28, -0.22, -0.45)
 	camera.add_child(marker)
+	_marker = marker
 
 	var body_mesh := MeshInstance3D.new()
 	var body_cylinder := CylinderMesh.new()
@@ -163,6 +167,16 @@ func _physics_process(delta: float) -> void:
 		try_fire()
 	if Input.is_action_just_pressed("reload"):
 		start_reload()
+	_animate_viewmodel(delta)
+
+
+func _animate_viewmodel(delta: float) -> void:
+	_recoil = maxf(0.0, _recoil - delta * 7.0)
+	var horizontal_speed := Vector2(velocity.x, velocity.z).length()
+	_bob += delta * horizontal_speed * 1.8
+	if _marker != null:
+		_marker.position = Vector3(0.28, -0.22 + sin(_bob) * 0.009, -0.45 + _recoil * 0.07)
+		_marker.rotation.x = _recoil * 0.14
 
 
 func _move(delta: float) -> void:
@@ -203,6 +217,7 @@ func try_fire() -> void:
 	_ammo -= 1
 	_fire_timer = FIRE_COOLDOWN
 	shots_fired += 1
+	_recoil = 1.0
 	_emit_ammo()
 	shot_fired.emit()
 
@@ -222,6 +237,14 @@ func start_reload() -> void:
 	_reload_timer = RELOAD_TIME
 	Audio.play("reload", -2.0)
 	reload_progress.emit(0.0)
+
+
+## Пополнение запаса с станции боезапаса.
+func add_reserve_ammo(amount: int) -> void:
+	if infinite_reserve:
+		return
+	_reserve += amount
+	_emit_ammo()
 
 
 func _finish_reload() -> void:

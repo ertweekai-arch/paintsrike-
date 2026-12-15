@@ -93,7 +93,10 @@ func _excluded_rids() -> Array[RID]:
 
 
 func _apply_hit(target: Node, point: Vector3, normal: Vector3, mask_hit: bool) -> void:
+	var safe_shooter: Node = null
+	if shooter != null and is_instance_valid(shooter):
+		safe_shooter = shooter
 	if target.has_method("receive_paint_hit"):
-		target.receive_paint_hit(mask_hit, shooter, color)
+		target.receive_paint_hit(mask_hit, safe_shooter, color)
 	PaintEffects.spawn_splash(_arena if _arena != null else get_parent(),
 		point, normal, color, amount_scale)

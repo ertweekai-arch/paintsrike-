@@ -4,6 +4,84 @@ class_name PaintEffects
 
 static var _splat_texture: ImageTexture
 static var _mark_texture: ImageTexture
+static var _floor_texture: ImageTexture
+static var _concrete_texture: ImageTexture
+static var _cover_textures: Dictionary = {}
+
+
+## Текстура пола арены: плитки, шум и застарелые пятна краски.
+static func make_floor_texture() -> Texture2D:
+	if _floor_texture != null:
+		return _floor_texture
+	var size := 256
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var base := Color(0.30, 0.36, 0.32)
+	for y in range(size):
+		for x in range(size):
+			var noise := randf_range(-0.035, 0.035)
+			image.set_pixel(x, y, Color(base.r + noise, base.g + noise, base.b + noise))
+	for tile in range(4):
+		for i in range(size):
+			var line := tile * 64
+			var dark := Color(0.22, 0.27, 0.24)
+			for w in range(2):
+				image.set_pixel((line + w) % size, i, dark)
+				image.set_pixel(i, (line + w) % size, dark)
+	for stain in range(10):
+		var c := Vector2(randf_range(16, size - 16), randf_range(16, size - 16))
+		var radius := randf_range(8, 22)
+		var stain_color: Color = [
+			Color(0.8, 0.2, 0.15, 0.22), Color(0.15, 0.4, 0.8, 0.22),
+			Color(0.9, 0.7, 0.1, 0.2), Color(0.2, 0.7, 0.3, 0.2),
+		][randi() % 4]
+		for y in range(maxi(0, int(c.y - radius)), mini(size - 1, int(c.y + radius))):
+			for x in range(maxi(0, int(c.x - radius)), mini(size - 1, int(c.x + radius))):
+				if Vector2(x, y).distance_to(c) <= radius * randf_range(0.7, 1.0):
+					var old := image.get_pixel(x, y)
+					image.set_pixel(x, y, old.lerp(stain_color, 0.5))
+	_floor_texture = ImageTexture.create_from_image(image)
+	return _floor_texture
+
+
+## Бетонная стена со швами и шумом.
+static func make_concrete_texture() -> Texture2D:
+	if _concrete_texture != null:
+		return _concrete_texture
+	var size := 256
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var base := Color(0.42, 0.46, 0.50)
+	for y in range(size):
+		for x in range(size):
+			var noise := randf_range(-0.05, 0.05)
+			var streak := 0.03 * sin(x * 0.09 + y * 0.013)
+			image.set_pixel(x, y, Color(base.r + noise + streak, base.g + noise, base.b + noise + streak))
+	for seam_y in [63, 127, 191]:
+		for x in range(size):
+			image.set_pixel(x, seam_y, Color(0.3, 0.33, 0.36))
+	_concrete_texture = ImageTexture.create_from_image(image)
+	return _concrete_texture
+
+
+## Окрашенное укрытие: базовый цвет, шум и белая полоса.
+static func make_cover_texture(base_color: Color) -> Texture2D:
+	var key := base_color.to_html()
+	if _cover_textures.has(key):
+		return _cover_textures[key]
+	var size := 128
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in range(size):
+		for x in range(size):
+			var noise := randf_range(-0.05, 0.05)
+			image.set_pixel(x, y, Color(base_color.r + noise, base_color.g + noise, base_color.b + noise))
+	for i in range(size):
+		for w in range(6):
+			var py := clampi(i, 0, size - 1)
+			var px := clampi(size - 1 - i + w - 3, 0, size - 1)
+			var old := image.get_pixel(px, py)
+			image.set_pixel(px, py, old.lerp(Color(1, 1, 1, 1), 0.55))
+	var texture := ImageTexture.create_from_image(image)
+	_cover_textures[key] = texture
+	return texture
 
 
 ## Клякса на весь экран при попадании в игрока.
