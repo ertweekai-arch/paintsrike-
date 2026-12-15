@@ -88,6 +88,14 @@ static func _label(text: String, font_size: int = 15, color: Color = Color(0.8, 
 	return label
 
 
+## Панель, отцентрированная в полноэкранном контейнере.
+static func _centered(panel: Control) -> CenterContainer:
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.add_child(panel)
+	return center
+
+
 # ---------------------------------------------------------------- меню
 
 func _build_menu() -> void:
@@ -101,10 +109,9 @@ func _build_menu() -> void:
 	menu_root.add_child(background)
 
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.custom_minimum_size = Vector2(500, 0)
 	panel.add_theme_stylebox_override("panel", _panel_style())
-	menu_root.add_child(panel)
+	menu_root.add_child(_centered(panel))
 
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 10)
@@ -220,11 +227,10 @@ func hide_menu() -> void:
 
 func _build_settings() -> void:
 	settings_panel = PanelContainer.new()
-	settings_panel.set_anchors_preset(Control.PRESET_CENTER)
 	settings_panel.custom_minimum_size = Vector2(470, 0)
 	settings_panel.add_theme_stylebox_override("panel", _panel_style())
 	settings_panel.visible = false
-	add_child(settings_panel)
+	add_child(_centered(settings_panel))
 
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 8)
@@ -397,7 +403,10 @@ func _build_hud() -> void:
 
 	var bottom_left := VBoxContainer.new()
 	bottom_left.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bottom_left.position = Vector2(24, -110)
+	bottom_left.offset_left = 24
+	bottom_left.offset_top = -110
+	bottom_left.offset_right = 300
+	bottom_left.offset_bottom = -14
 	bottom_left.add_theme_constant_override("separation", 4)
 	hud_root.add_child(bottom_left)
 
@@ -413,30 +422,32 @@ func _build_hud() -> void:
 	bottom_left.add_child(reload_bar)
 
 	hit_message_label = _label("", 22, Color(1, 0.85, 0.3))
-	hit_message_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hit_message_label.position = Vector2(-260, 90)
-	hit_message_label.custom_minimum_size = Vector2(520, 40)
+	hit_message_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hit_message_label.offset_top = 96
+	hit_message_label.offset_bottom = 136
 	hit_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_root.add_child(hit_message_label)
 
 	kill_feed = VBoxContainer.new()
 	kill_feed.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	kill_feed.position = Vector2(-320, 18)
-	kill_feed.custom_minimum_size = Vector2(300, 0)
+	kill_feed.offset_left = -330
+	kill_feed.offset_right = -24
+	kill_feed.offset_top = 18
 	kill_feed.add_theme_constant_override("separation", 3)
 	hud_root.add_child(kill_feed)
 
 	countdown_label = _label("", 46, Color(0.95, 0.98, 1))
-	countdown_label.set_anchors_preset(Control.PRESET_CENTER)
-	countdown_label.position = Vector2(-300, -160)
-	countdown_label.custom_minimum_size = Vector2(600, 70)
+	countdown_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	countdown_label.offset_top = 110
+	countdown_label.offset_bottom = 180
 	countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(countdown_label)
 
 	var help := _label("ЛКМ — выстрел   •   R — перезарядка   •   Esc — курсор", 13, Color(1, 1, 1, 0.75))
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	help.position.y = -30
+	help.offset_top = -34
+	help.offset_bottom = -12
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_root.add_child(help)
 
@@ -516,11 +527,10 @@ func add_kill_feed_entry(text: String, color: Color) -> void:
 
 func _build_end_screen() -> void:
 	end_root = PanelContainer.new()
-	end_root.set_anchors_preset(Control.PRESET_CENTER)
 	end_root.custom_minimum_size = Vector2(540, 0)
 	end_root.add_theme_stylebox_override("panel", _panel_style(Color(0.95, 0.75, 0.2, 0.9)))
 	end_root.visible = false
-	add_child(end_root)
+	add_child(_centered(end_root))
 
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 12)

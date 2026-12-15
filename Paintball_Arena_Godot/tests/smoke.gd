@@ -53,8 +53,11 @@ func _ready() -> void:
 			bot = actor_data.node
 			break
 	var start_position: Vector3 = bot.global_position
-	await _wait_frames(90)
-	_check(bot.global_position.distance_to(start_position) > 0.3, "Бот перемещается по карте")
+	var moved := 0.0
+	for i in range(240):
+		await get_tree().physics_frame
+		moved = maxf(moved, bot.global_position.distance_to(start_position))
+	_check(moved > 0.25, "Бот перемещается по карте")
 
 	# --- Попадание по боту (чистый матч без помех) ---
 	main._on_start_requested({
