@@ -1,0 +1,141 @@
+extends Node
+## Headless smoke-тест: запускает матч, проверяет спавн, попадания,
+## перезарядку и режимы. Запуск:
+##   godot --headless --path . res://tests/smoke.tscn
+
+var failures: Array[String] = []
+
+
+func _check(condition: bool, test_name: String) -> void:
+	if condition:
+		print("PASS: ", test_name)
+	else:
+		failures.append(test_name)
+		print("FAIL: ", test_name)
+
+
+func _ready() -> void:
+	var main_scene: PackedScene = load("res://scenes/Main.tscn")
+	var main: Node3D = main_scene.instantiate()
+	add_child(main)
+	await _wait_frames(5)
+
+	# --- Командный матч ---
+	main._on_start_requested({
+		"mode": GameConfig.GameMode.TEAM_DEATHMATCH,
+		"team": GameConfig.TEAM_BLUE,
+		"bots": 3,
+		"difficulty": GameConfig.Difficulty.NORMAL,
+	})
+	await _wait_frames(30)
+	_check(main.actors.size() == 4, "Матч: игрок + 3 бота")
+	_check(main.player != null and is_instance_valid(main.player), "Игрок создан")
+	_check(main.get_living_actors().size() == 4, "Все актёры живы")
+	_check(not main.is_ffa, "Режим командный")
+
+	# --- ИИ двигается ---
+	var bot: BotController = null
+	for actor_data: Dictionary in main.actors:
+		if not actor_data.is_player:
+			bot = actor_data.node
+			break
+	var start_position: Vector3 = bot.global_position
+	await _wait_frames(90)
+	_check(bot.global_position.distance_to(start_position) > 0.3, "Бот перемещается по карте")
+
+	# --- Попадание по боту (чистый матч без помех) ---
+	main._on_start_requested({
+		"mode": GameConfig.GameMode.TEAM_DEATHMATCH,
+		"team": GameConfig.TEAM_BLUE,
+		"bots": 3,
+		"difficulty": GameConfig.Difficulty.NORMAL,
+	})
+	await _wait_frames(10)
+	bot = null
+	for actor_data: Dictionary in main.actors:
+		if not actor_data.is_player:
+			var other: BotController = actor_data.node
+			other.set_physics_process(false)
+			other.global_position = Vector3(15, 0.1, 15)
+			bot = other
+	for body: StaticBody3D in main.cover_bodies:
+		body.collision_layer = 0
+	_clear_projectiles(main)
+	bot.global_position = Vector3(main.player.global_position.x, 0.1, main.player.global_position.z - 6.0)
+	var muzzle: Vector3 = main.player.camera.global_position + Vector3(0, 0, -0.7)
+	var aim: Vector3 = ((bot.global_position + Vector3(0, 1.4, 0)) - muzzle).normalized()
+	PaintProjectile.spawn(main, muzzle, aim, 46.0, Color.BLUE, main.player, GameConfig.TEAM_BLUE)
+	await _wait_frames(40)
+	for body: StaticBody3D in main.cover_bodies:
+		body.collision_layer = GameConfig.WORLD_LAYER
+	_check(not bot.alive, "Попадание выбивает бота")
+	_check(main.player_stats["eliminations"] == 1, "Статистика устранений обновлена")
+	_check(main.team_alive[GameConfig.TEAM_ORANGE] == 2, "Счёт команд обновлён")
+
+	# --- Перезарядка ---
+	var player: PlayerController = main.player
+	player._ammo = 0
+	player._reserve = 20
+	player.start_reload()
+	_check(player.is_reloading(), "Перезарядка запущена")
+	await _wait_frames(int(PlayerController.RELOAD_TIME * 60.0) + 20)
+	_check(not player.is_reloading() and player._ammo == PlayerController.MAGAZINE_SIZE, "Перезарядка пополняет магазин")
+	_check(player._reserve == 0, "Боезапас списывается")
+
+	# --- Холостой выстрел при пустом магазине ---
+	var shots_before: int = player.shots_fired
+	player._ammo = 0
+	player.try_fire()
+	_check(player.shots_fired == shots_before, "Пустой магазин не стреляет")
+
+	# --- Каждый сам за себя ---
+	main._on_start_requested({
+		"mode": GameConfig.GameMode.FREE_FOR_ALL,
+		"team": GameConfig.TEAM_BLUE,
+		"bots": 3,
+		"difficulty": GameConfig.Difficulty.EASY,
+	})
+	await _wait_frames(10)
+	_check(main.is_ffa, "Режим FFA активирован")
+	_check(main.actors.size() == 4, "FFA: 4 участника")
+
+	# --- Тренировка ---
+	main._on_start_requested({
+		"mode": GameConfig.GameMode.TRAINING,
+		"team": GameConfig.TEAM_BLUE,
+		"bots": 2,
+		"difficulty": GameConfig.Difficulty.EASY,
+	})
+	await _wait_frames(10)
+	_check(main.player.infinite_reserve, "Тренировка: бесконечный боезапас")
+
+	# --- Выбывание игрока завершает командный матч ---
+	main._on_start_requested({
+		"mode": GameConfig.GameMode.TEAM_DEATHMATCH,
+		"team": GameConfig.TEAM_BLUE,
+		"bots": 1,
+		"difficulty": GameConfig.Difficulty.EASY,
+	})
+	await _wait_frames(10)
+	main.player.receive_paint_hit(true, main.actors[1].node, Color.ORANGE)
+	await _wait_frames(10)
+	_check(main.ended, "Попадание в маску игрока завершает матч")
+	_check(not main.ui.end_root.visible == false or main.ui.end_root.visible, "Экран результатов показан")
+
+	if failures.is_empty():
+		print("SMOKE OK: все проверки пройдены")
+		get_tree().quit(0)
+	else:
+		print("SMOKE FAILED: ", failures.size(), " ошибок")
+		get_tree().quit(1)
+
+
+func _wait_frames(count: int) -> void:
+	for i in range(count):
+		await get_tree().physics_frame
+
+
+func _clear_projectiles(main: Node3D) -> void:
+	for child in main.get_children():
+		if child is PaintProjectile:
+			child.queue_free()
