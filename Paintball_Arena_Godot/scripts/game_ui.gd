@@ -89,9 +89,12 @@ static func _label(text: String, font_size: int = 15, color: Color = Color(0.8, 
 
 
 ## Панель, отцентрированная в полноэкранном контейнере.
+## mouse_filter = IGNORE: сама обёртка не должна перехватывать клики
+## (иначе скрытые панели настроек/результатов блокируют всё меню).
 static func _centered(panel: Control) -> CenterContainer:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(panel)
 	return center
 
