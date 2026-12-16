@@ -30,6 +30,7 @@ var ui: GameUI
 var splatter_alpha := 0.0
 var countdown := 0.0
 var pickups: Array[Dictionary] = []
+var spectator_camera: Camera3D = null
 
 var player_stats := {
 	"hits": 0,
@@ -71,14 +72,21 @@ func _build_world() -> void:
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = Sky.new()
-	environment.sky.sky_material = ProceduralSkyMaterial.new()
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.22, 0.42, 0.72)
+	sky_material.sky_horizon_color = Color(0.71, 0.78, 0.86)
+	sky_material.ground_bottom_color = Color(0.16, 0.20, 0.18)
+	sky_material.ground_horizon_color = Color(0.68, 0.75, 0.83)
+	environment.sky.sky_material = sky_material
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.62, 0.72, 0.88)
-	environment.ambient_light_energy = 0.65
+	environment.ambient_light_energy = 0.55
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.fog_enabled = true
 	environment.fog_light_color = Color(0.65, 0.75, 0.85)
 	environment.fog_density = 0.004
 	env.environment = environment
+	env.name = "WorldEnvironment"
 	add_child(env)
 
 	sun = DirectionalLight3D.new()
@@ -134,6 +142,91 @@ func _build_world() -> void:
 
 	_build_cover_points()
 	_build_pickups()
+	_build_decor()
+
+
+## Декор арены: мачты освещения по углам и бочки с краской как ориентиры.
+func _build_decor() -> void:
+	for corner: Vector3 in [
+		Vector3(-14.5, 0, -14.5), Vector3(14.5, 0, -14.5),
+		Vector3(-14.5, 0, 14.5), Vector3(14.5, 0, 14.5),
+	]:
+		var mast := StaticBody3D.new()
+		mast.name = "LightMast"
+		mast.position = corner
+		mast.collision_layer = GameConfig.WORLD_LAYER
+		var shape_node := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.22
+		shape.height = 6.0
+		shape_node.shape = shape
+		shape_node.position.y = 3.0
+		mast.add_child(shape_node)
+		var pole := MeshInstance3D.new()
+		var pole_mesh := CylinderMesh.new()
+		pole_mesh.top_radius = 0.14
+		pole_mesh.bottom_radius = 0.2
+		pole_mesh.height = 6.0
+		pole.mesh = pole_mesh
+		pole.position.y = 3.0
+		var pole_material := StandardMaterial3D.new()
+		pole_material.albedo_color = Color(0.35, 0.38, 0.4)
+		pole_material.metallic = 0.5
+		pole_material.roughness = 0.6
+		pole.mesh.surface_set_material(0, pole_material)
+		mast.add_child(pole)
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(0, 6.1, 0)
+		lamp.light_color = Color(1.0, 0.95, 0.8)
+		lamp.light_energy = 0.6
+		lamp.omni_range = 13.0
+		mast.add_child(lamp)
+		var lamp_box := MeshInstance3D.new()
+		var lamp_mesh := BoxMesh.new()
+		lamp_mesh.size = Vector3(0.5, 0.25, 0.5)
+		lamp_box.mesh = lamp_mesh
+		lamp_box.position = Vector3(0, 6.0, 0)
+		var lamp_material := StandardMaterial3D.new()
+		lamp_material.albedo_color = Color(1.0, 0.97, 0.85)
+		lamp_material.emission_enabled = true
+		lamp_material.emission = Color(0.9, 0.85, 0.65)
+		lamp_box.mesh.surface_set_material(0, lamp_material)
+		mast.add_child(lamp_box)
+		add_child(mast)
+
+	var barrel_data := [
+		[Vector3(-9.2, 0.45, -4.2), Color(0.10, 0.48, 0.85)],
+		[Vector3(4.8, 0.45, -5.6), Color(0.90, 0.32, 0.12)],
+		[Vector3(-0.6, 0.45, 4.8), Color(0.16, 0.75, 0.35)],
+		[Vector3(8.8, 0.45, 5.6), Color(0.85, 0.75, 0.15)],
+		[Vector3(-6.6, 0.45, 8.6), Color(0.72, 0.20, 0.75)],
+		[Vector3(2.4, 0.45, -12.4), Color(0.15, 0.78, 0.78)],
+	]
+	for item: Array in barrel_data:
+		var barrel := StaticBody3D.new()
+		barrel.name = "PaintBarrel"
+		barrel.position = item[0]
+		barrel.collision_layer = GameConfig.WORLD_LAYER
+		var shape_node := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.36
+		shape.height = 0.9
+		shape_node.shape = shape
+		shape_node.position.y = 0.45
+		barrel.add_child(shape_node)
+		var visual := MeshInstance3D.new()
+		var barrel_mesh := CylinderMesh.new()
+		barrel_mesh.top_radius = 0.35
+		barrel_mesh.bottom_radius = 0.35
+		barrel_mesh.height = 0.9
+		visual.mesh = barrel_mesh
+		visual.position.y = 0.45
+		var barrel_material := StandardMaterial3D.new()
+		barrel_material.albedo_color = item[1]
+		barrel_material.roughness = 0.55
+		visual.mesh.surface_set_material(0, barrel_material)
+		barrel.add_child(visual)
+		add_child(barrel)
 
 
 ## Точки укрытий для ИИ: по четыре позиции вокруг каждого укрытия.
@@ -259,9 +352,9 @@ func _apply_graphics_settings() -> void:
 	sun.shadow_enabled = Settings.shadows
 	if Settings.shadows:
 		sun.directional_shadow_max_distance = Settings.shadow_max_distance()
-	var environment := (get_node_or_null("WorldEnvironment") as WorldEnvironment)
-	if environment != null:
-		environment.environment.ssao_enabled = Settings.quality_level >= 1
+	var world_env := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world_env != null:
+		world_env.environment.fog_density = [0.008, 0.005, 0.003][Settings.quality_level]
 
 
 # ================================================================ МАТЧ
@@ -298,6 +391,9 @@ func _start_match() -> void:
 	ffa_kills.clear()
 	team_alive = {GameConfig.TEAM_BLUE: 0, GameConfig.TEAM_ORANGE: 0}
 
+	for mark in get_tree().get_nodes_in_group("paint_marks"):
+		mark.queue_free()
+
 	ui.hide_menu()
 	ui.hide_results()
 	ui.show_hud()
@@ -328,6 +424,7 @@ func _start_match() -> void:
 
 
 func _clear_actors() -> void:
+	_remove_spectator()
 	for actor_data in actors:
 		var node: Node = actor_data.node
 		if is_instance_valid(node):
@@ -526,6 +623,9 @@ func _eliminate_actor(victim_data: Dictionary, shooter: Node, mask_hit: bool, re
 		if shooter == player:
 			player_stats["eliminations"] += 1
 
+	if victim_data.is_player:
+		_enable_spectator()
+
 	if shooter == player:
 		if mask_hit:
 			ui.add_kill_feed_entry("Вы попали в МАСКУ: %s" % victim_data.name, Color(1, 0.85, 0.3))
@@ -543,6 +643,23 @@ func _eliminate_actor(victim_data: Dictionary, shooter: Node, mask_hit: bool, re
 	else:
 		_recount_alive()
 		_check_end_conditions()
+
+
+## Камера-наблюдение сверху после выбывания игрока.
+func _enable_spectator() -> void:
+	if spectator_camera != null:
+		return
+	spectator_camera = Camera3D.new()
+	add_child(spectator_camera)
+	spectator_camera.position = Vector3(0, 26, 10)
+	spectator_camera.look_at(Vector3(0, 0, 0))
+	spectator_camera.current = true
+
+
+func _remove_spectator() -> void:
+	if spectator_camera != null and is_instance_valid(spectator_camera):
+		spectator_camera.queue_free()
+	spectator_camera = null
 
 
 func _respawn_bot(bot_data: Dictionary) -> void:
@@ -588,10 +705,12 @@ func _check_end_conditions() -> void:
 		elif team_alive[player_team] == 0:
 			_finish_round("ПОРАЖЕНИЕ", false)
 	elif mode == GameConfig.GameMode.FREE_FOR_ALL:
+		var player_alive: bool = player != null and is_instance_valid(player) and player.alive
 		var living := get_living_actors()
-		if living.size() <= 1:
-			var player_won: bool = living.size() == 1 and living[0] == player
-			_finish_round("ПОБЕДА!" if player_won else "ПОРАЖЕНИЕ", player_won)
+		if not player_alive:
+			_finish_round("ПОРАЖЕНИЕ", false)
+		elif living.size() <= 1:
+			_finish_round("ПОБЕДА!", true)
 
 
 # ================================================================ ЦИКЛ
@@ -661,13 +780,13 @@ func _on_time_expired() -> void:
 		else:
 			_finish_round("НИЧЬЯ", true)
 	elif mode == GameConfig.GameMode.FREE_FOR_ALL:
-		var best_name := ""
 		var best_kills := -1
+		var best_is_player := false
 		for actor_data in actors:
 			if actor_data.kills > best_kills:
 				best_kills = actor_data.kills
-				best_name = actor_data.name
-		var player_won: bool = best_name == "Игрок" and best_kills > 0
+				best_is_player = actor_data.is_player
+		var player_won: bool = best_is_player and best_kills > 0
 		_finish_round("ПОБЕДА!" if player_won else "ПОРАЖЕНИЕ", player_won)
 	else:
 		_finish_round("ТРЕНИРОВКА ЗАВЕРШЕНА", true)

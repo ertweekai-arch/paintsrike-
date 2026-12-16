@@ -155,6 +155,7 @@ static func spawn_paint_mark(parent: Node, point: Vector3, normal: Vector3, colo
 
 static func _spawn_decal(parent: Node, point: Vector3, normal: Vector3, color: Color, lifetime: float) -> void:
 	var decal := Decal.new()
+	decal.add_to_group("paint_marks")
 	decal.size = Vector3(0.7, 0.7, 0.12)
 	decal.texture_albedo = make_paint_mark_texture()
 	decal.modulate = color
@@ -167,6 +168,7 @@ static func _spawn_decal(parent: Node, point: Vector3, normal: Vector3, color: C
 
 static func _spawn_quad_mark(parent: Node, point: Vector3, normal: Vector3, color: Color, lifetime: float) -> void:
 	var mark := MeshInstance3D.new()
+	mark.add_to_group("paint_marks")
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.62, 0.62)
 	mark.mesh = quad

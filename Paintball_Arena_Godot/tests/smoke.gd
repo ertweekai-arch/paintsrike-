@@ -20,6 +20,18 @@ func _ready() -> void:
 	add_child(main)
 	await _wait_frames(5)
 
+	# --- Звук: шина SFX создана и применена ---
+	_check(AudioServer.get_bus_index("SFX") != -1, "Шина SFX создана")
+	Settings.master_volume = 0.5
+	Settings.sfx_volume = 0.4
+	Audio.apply_volumes()
+	var master_idx := AudioServer.get_bus_index("Master")
+	var sfx_idx := AudioServer.get_bus_index("SFX")
+	_check(absf(AudioServer.get_bus_volume_db(master_idx) - linear_to_db(0.5)) < 0.01,
+		"Громкость мастера применяется")
+	_check(absf(AudioServer.get_bus_volume_db(sfx_idx) - linear_to_db(0.4)) < 0.01,
+		"Громкость эффектов применяется")
+
 	# --- Командный матч (3 бота: 1 союзник + 2 противника) ---
 	main._on_start_requested({
 		"mode": GameConfig.GameMode.TEAM_DEATHMATCH,
@@ -91,6 +103,7 @@ func _ready() -> void:
 	for body: StaticBody3D in main.cover_bodies:
 		body.collision_layer = GameConfig.WORLD_LAYER
 	_check(not bot.alive, "Попадание выбивает бота")
+	_check(bot.collision_layer == 0, "Выбывший бот теряет коллизию")
 	_check(main.player_stats["eliminations"] == 1, "Статистика устранений обновлена")
 	_check(main.team_alive[GameConfig.TEAM_ORANGE] == enemy_alive - 1, "Счёт команд обновлён")
 
@@ -126,6 +139,12 @@ func _ready() -> void:
 	await _wait_countdown(main)
 	_check(main.is_ffa, "Режим FFA активирован")
 	_check(main.actors.size() == 4, "FFA: 4 участника")
+
+	# --- Выбывание игрока в FFA завершает матч ---
+	main.player.receive_paint_hit(true, main.actors[1].node, Color.RED)
+	await _wait_frames(10)
+	_check(main.ended, "Выбывание игрока в FFA завершает матч")
+	_check(main.spectator_camera != null, "После выбывания включается наблюдение")
 
 	# --- Тренировка ---
 	main._on_start_requested({

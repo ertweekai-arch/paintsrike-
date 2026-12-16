@@ -42,6 +42,8 @@ var ally_marker: MeshInstance3D
 var anim_player: AnimationPlayer = null
 var _bob_time := 0.0
 var _falling := false
+var _stuck_timer := 0.0
+var _stuck_check_position := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -54,6 +56,7 @@ func _ready() -> void:
 	_try_load_character_model()
 	_build_hitbox()
 	state_timer = randf_range(1.0, 3.0)
+	_stuck_check_position = global_position
 	fire_timer = randf_range(1.0, 3.0)
 	strafe_sign = 1.0 if randf() > 0.5 else -1.0
 
@@ -168,6 +171,7 @@ func _physics_process(delta: float) -> void:
 
 	_update_state(delta, visible_enemy != null)
 	_move(delta)
+	_update_stuck_tracker(delta)
 
 
 func _update_state(delta: float, enemy_visible: bool) -> void:
@@ -406,6 +410,21 @@ func _try_fire(distance: float) -> void:
 	fire_timer = randf_range(params["fire_interval"].x, params["fire_interval"].y)
 
 
+## Если бот долго почти не смещается — сбрасывает решение и меняет направление.
+func _update_stuck_tracker(delta: float) -> void:
+	_stuck_timer += delta
+	if _stuck_timer < 1.4:
+		return
+	var displacement := global_position.distance_to(_stuck_check_position)
+	_stuck_timer = 0.0
+	_stuck_check_position = global_position
+	if displacement < 0.45:
+		has_waypoint = false
+		strafe_sign = -strafe_sign
+		if state != BotState.ENGAGE:
+			_enter_state(BotState.ADVANCE)
+
+
 func _animate(delta: float, horizontal_speed: float) -> void:
 	if anim_player != null:
 		return
@@ -429,6 +448,11 @@ func eliminate(shooter: Node) -> void:
 		return
 	alive = false
 	set_physics_process(false)
+	set_deferred("collision_layer", 0)
+	set_deferred("collision_mask", 0)
+	var hitbox := get_node_or_null("MaskHitbox") as Area3D
+	if hitbox != null:
+		hitbox.set_deferred("monitorable", false)
 	if ally_marker != null:
 		ally_marker.visible = false
 	_play_elimination_fall()
@@ -439,6 +463,11 @@ func eliminate(shooter: Node) -> void:
 func reset_fall_state() -> void:
 	_falling = false
 	scale = Vector3.ONE
+	collision_layer = 4
+	collision_mask = 1
+	var hitbox := get_node_or_null("MaskHitbox") as Area3D
+	if hitbox != null:
+		hitbox.monitorable = true
 
 
 ## Падение выбывшего бота: опрокидывание и исчезновение.

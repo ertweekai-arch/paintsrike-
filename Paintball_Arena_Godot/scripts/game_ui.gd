@@ -24,6 +24,8 @@ var difficulty_option: OptionButton
 var bot_count_label: Label
 var bot_count_slider: HSlider
 var team_buttons: Array[Button] = []
+var team_row: HBoxContainer
+var team_header: Label
 
 var quality_option: OptionButton
 var fps_option: OptionButton
@@ -41,6 +43,7 @@ var timer_label: Label
 var score_label: Label
 var hit_message_label: Label
 var countdown_label: Label
+var _hit_message_token := 0
 var splat_rect: TextureRect
 var kill_feed: VBoxContainer
 var mode_label: Label
@@ -138,8 +141,9 @@ func _build_menu() -> void:
 	mode_option.item_selected.connect(_on_mode_selected)
 	layout.add_child(mode_option)
 
-	layout.add_child(_label("КОМАНДА", 14, Color(0.55, 0.8, 0.95)))
-	var team_row := HBoxContainer.new()
+	team_header = _label("КОМАНДА", 14, Color(0.55, 0.8, 0.95))
+	layout.add_child(team_header)
+	team_row = HBoxContainer.new()
 	team_row.add_theme_constant_override("separation", 10)
 	layout.add_child(team_row)
 	for team_id: int in GameConfig.TEAM_NAMES:
@@ -190,13 +194,18 @@ func _build_menu() -> void:
 
 func _on_mode_selected(index: int) -> void:
 	match_config["mode"] = mode_option.get_item_id(index)
+	var team_mode: bool = match_config["mode"] == GameConfig.GameMode.TEAM_DEATHMATCH
+	if team_row != null:
+		team_row.visible = team_mode
+	if team_header != null:
+		team_header.visible = team_mode
 	Audio.play("ui_click", -8.0)
 
 
 func _on_team_selected(team_id: int) -> void:
 	match_config["team"] = team_id
-	for button: Button in team_buttons:
-		button.button_pressed = GameConfig.TEAM_NAMES.find_key(GameConfig.TEAM_NAMES[team_id]) == team_id and button.text == GameConfig.TEAM_NAMES[team_id]
+	for i in range(team_buttons.size()):
+		team_buttons[i].set_pressed_no_signal(team_buttons[i].text == GameConfig.TEAM_NAMES[team_id])
 	Audio.play("ui_click", -8.0)
 
 
@@ -496,11 +505,13 @@ func show_countdown(text: String) -> void:
 
 
 func show_hit_message(text: String, color: Color = Color(1, 0.85, 0.3)) -> void:
+	_hit_message_token += 1
+	var token: int = _hit_message_token
 	hit_message_label.text = text
 	hit_message_label.add_theme_color_override("font_color", color)
 	var timer := get_tree().create_timer(2.2)
 	timer.timeout.connect(func() -> void:
-		if is_instance_valid(hit_message_label):
+		if is_instance_valid(hit_message_label) and _hit_message_token == token:
 			hit_message_label.text = ""
 	)
 
@@ -519,6 +530,10 @@ func fade_splat(delta: float) -> void:
 func add_kill_feed_entry(text: String, color: Color) -> void:
 	var entry := _label(text, 14, color)
 	kill_feed.add_child(entry)
+	while kill_feed.get_child_count() > 6:
+		var oldest: Control = kill_feed.get_child(0)
+		kill_feed.remove_child(oldest)
+		oldest.queue_free()
 	var timer := get_tree().create_timer(4.0)
 	timer.timeout.connect(func() -> void:
 		if is_instance_valid(entry):
